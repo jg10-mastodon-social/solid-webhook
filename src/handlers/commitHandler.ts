@@ -1,7 +1,7 @@
 import type { WebhookEvent, SolidFetch } from '../types/index.js'
 import { exec } from 'child_process'
 import { promisify } from 'util'
-import { writeFile, unlink } from 'fs/promises'
+import { writeFile, mkdtemp, rm } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { setTimeout as delay } from 'timers/promises'
@@ -58,7 +58,13 @@ async function execGitWithLockRetry(command: string): Promise<void> {
 }
 
 async function commitWorkTree(gitDir: string, commitMsg: string): Promise<boolean> {
-  const tempFile = join(tmpdir(), `commit-msg-${Date.now()}.txt`)
+  if (commitMsg.trim().length === 0) {
+    console.log(`[CommitHandler] Nothing to commit in: ${gitDir}`)
+    return true
+  }
+
+  const tempDir = await mkdtemp(join(tmpdir(), 'commit-msg-'))
+  const tempFile = join(tempDir, 'message.txt')
   try {
     await writeFile(tempFile, commitMsg, 'utf-8')
     try {
@@ -76,7 +82,7 @@ async function commitWorkTree(gitDir: string, commitMsg: string): Promise<boolea
     }
   } finally {
     try {
-      await unlink(tempFile)
+      await rm(tempDir, { recursive: true, force: true })
     } catch {
       // ignore cleanup error
     }

@@ -145,5 +145,80 @@ describe('CommitHandler', () => {
 
       expect(result).toBe(false)
     })
+
+    it('treats an empty commit message as nothing to commit', async () => {
+      const mockFetch = createMockFetch('')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Add',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitDir: '/repos/myrepo' }
+      )
+
+      expect(result).toBe(true)
+      expect(mockExec).not.toHaveBeenCalled()
+    })
+
+    it('treats a whitespace-only commit message as nothing to commit', async () => {
+      const mockFetch = createMockFetch('   \n')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Add',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitDir: '/repos/myrepo' }
+      )
+
+      expect(result).toBe(true)
+      expect(mockExec).not.toHaveBeenCalled()
+    })
+
+    it('uses a distinct message file for concurrent repositories', async () => {
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1700000000000)
+      try {
+        const mockFetch = createMockFetch('c')
+
+        await Promise.all([
+          handleCommitHandler(
+            {
+              type: 'Add',
+              topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+              object: '',
+              raw: {},
+            },
+            mockFetch,
+            { gitDir: '/repos/a' }
+          ),
+          handleCommitHandler(
+            {
+              type: 'Add',
+              topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+              object: '',
+              raw: {},
+            },
+            mockFetch,
+            { gitDir: '/repos/b' }
+          ),
+        ])
+
+        const messagePaths = mockExec.mock.calls
+          .map((call) => String(call[0]).match(/commit -F "([^"]+)"/))
+          .filter((match): match is RegExpMatchArray => match !== null)
+          .map((match) => match[1])
+
+        expect(new Set(messagePaths).size).toBe(2)
+      } finally {
+        nowSpy.mockRestore()
+      }
+    })
   })
 })
