@@ -3,6 +3,8 @@ import { promisify } from 'node:util'
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
+import { withRepoLock } from './repoLock.js'
+import type { SolidFetch } from '../types/index.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -27,6 +29,11 @@ export interface CommitRepoOptions {
 
 export interface EnsureGitRepoResult {
   created: boolean
+}
+
+export interface EnsureCommitRepoResult {
+  created: boolean
+  topicCreated: boolean
 }
 
 interface GitResult {
@@ -266,4 +273,94 @@ export async function ensureGitRepo(
   }
 
   return { created: true }
+}
+
+/**
+ * A commit topic must be a resource inside the `.git/` container on the pod, so
+ * that the repository layout and its commit messages live side by side.
+ */
+function parseTopic(topic: string): URL {
+  let url: URL
+  try {
+    url = new URL(topic)
+  } catch {
+    throw new CommitRepoError(
+      `${topic} is not a valid URL; a commit topic must live under .git/`
+    )
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new CommitRepoError(
+      `${topic} must use http or https; a commit topic must live under .git/`
+    )
+  }
+  if (!url.pathname.split('/').includes('.git')) {
+    throw new CommitRepoError(
+      `${topic} has no .git/ container; a commit topic must live under .git/`
+    )
+  }
+  return url
+}
+
+/**
+ * Make sure the commit topic resource exists, creating it empty when missing.
+ *
+ * The caller is expected to hold a per-repo lock; this function does not lock.
+ */
+export async function ensureTopic(
+  topic: string,
+  fetch: SolidFetch
+): Promise<{ created: boolean }> {
+  parseTopic(topic)
+
+  const existing = await fetch(topic, { method: 'GET' })
+  if (existing.ok) {
+    return { created: false }
+  }
+  if (existing.status !== 404) {
+    if (existing.status === 401 || existing.status === 403) {
+      throw new CommitRepoError(
+        `The webhook identity cannot read the commit topic ${topic} ` +
+          `(HTTP ${existing.status}); check WEBID and the pod ACL`
+      )
+    }
+    throw new CommitRepoError(
+      `Reading the commit topic ${topic} failed with HTTP ${existing.status}`
+    )
+  }
+
+  const created = await fetch(topic, {
+    method: 'PUT',
+    headers: { 'content-type': 'text/plain' },
+    body: '',
+  })
+  if (!created.ok) {
+    if (created.status === 401 || created.status === 403) {
+      throw new CommitRepoError(
+        `The webhook identity cannot create the commit topic ${topic} ` +
+          `(HTTP ${created.status}); check WEBID and the pod ACL`
+      )
+    }
+    throw new CommitRepoError(
+      `Creating the commit topic ${topic} failed with HTTP ${created.status}`
+    )
+  }
+
+  return { created: true }
+}
+
+/**
+ * Make a CommitHandler registration usable: the work-tree and its commit topic
+ * are both prepared under one lock so setup cannot overlap a commit.
+ */
+export async function ensureCommitRepo(
+  gitDir: string,
+  topic: string,
+  fetch: SolidFetch,
+  options: CommitRepoOptions = {}
+): Promise<EnsureCommitRepoResult> {
+  return withRepoLock(gitDir, async () => {
+    const { created } = await ensureGitRepo(gitDir, options)
+    const { created: topicCreated } = await ensureTopic(topic, fetch)
+    return { created, topicCreated }
+  })
 }
