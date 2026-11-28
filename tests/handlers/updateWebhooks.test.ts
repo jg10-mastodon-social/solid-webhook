@@ -3,10 +3,16 @@ import type { WebhookEvent, SolidFetch } from '../../src/types/index.js'
 
 const mockFetch = vi.fn()
 const mockSubscribeWebhookChannel = vi.fn()
+const mockEnsureCommitRepo = vi.fn()
 
 vi.mock('../../src/services/webhookChannel.js', () => ({
   subscribeWebhookChannel: mockSubscribeWebhookChannel,
 }))
+
+vi.mock('../../src/services/commitRepo.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/commitRepo.js')>()
+  return { ...actual, ensureCommitRepo: mockEnsureCommitRepo }
+})
 
 vi.mock('../../src/config.js', () => ({
   parseWebhooksFromRDF: vi.fn().mockResolvedValue([]),
@@ -24,11 +30,14 @@ describe('UpdateWebhooks Handler', () => {
     vi.clearAllMocks()
     mockContext.subscriptions = []
     mockContext.registrations = []
+    mockContext.repoStatus = []
+    mockEnsureCommitRepo.mockResolvedValue({ created: true, topicCreated: true })
   })
 
   const mockContext = {
     subscriptions: [] as any[],
     registrations: [] as any[],
+    repoStatus: [] as any[],
     handlers: {
       InboxModified: vi.fn(),
       CommitHandler: vi.fn(),
@@ -440,6 +449,155 @@ describe('UpdateWebhooks Handler', () => {
       expect(mockContext.registrations).toHaveLength(0)
       expect(mockSubscribeWebhookChannel).not.toHaveBeenCalled()
       expect(initializeWikiIndexers).not.toHaveBeenCalled()
+    })
+
+    it('sets up the repository before subscribing', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        {
+          topic: 'https://pod.example.com/repo/',
+          handler: 'CommitHandler',
+          gitDir: '/data/repos/example',
+        },
+      ])
+
+      const order: string[] = []
+      mockEnsureCommitRepo.mockImplementation(async () => {
+        order.push('setup')
+        return { created: true, topicCreated: true }
+      })
+      mockSubscribeWebhookChannel.mockImplementation(async () => {
+        order.push('subscribe')
+        return {
+          id: 'https://example.com/sub/repo',
+          receiveFrom: 'https://example.com/receive/repo',
+          topic: 'https://pod.example.com/repo/',
+        }
+      })
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockEnsureCommitRepo).toHaveBeenCalledWith(
+        '/data/repos/example',
+        'https://pod.example.com/repo/',
+        mockFetch
+      )
+      expect(order).toEqual(['setup', 'subscribe'])
+    })
+
+    it('does not subscribe when repository setup fails', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+      const { CommitRepoError } = await import('../../src/services/commitRepo.js')
+
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        {
+          topic: 'https://pod.example.com/repo/',
+          handler: 'CommitHandler',
+          gitDir: '/data/repos/example',
+        },
+      ])
+
+      mockEnsureCommitRepo.mockRejectedValue(new CommitRepoError('boom'))
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockContext.subscriptions).toHaveLength(0)
+      expect(mockContext.registrations).toHaveLength(0)
+      expect(mockSubscribeWebhookChannel).not.toHaveBeenCalled()
+      expect(mockContext.repoStatus).toHaveLength(1)
+      expect(mockContext.repoStatus[0]).toMatchObject({
+        topic: 'https://pod.example.com/repo/',
+        gitDir: '/data/repos/example',
+        status: 'error',
+        error: 'boom',
+      })
+      consoleErrorSpy.mockRestore()
+    })
+
+    it('records a ready repository when nothing was created', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        {
+          topic: 'https://pod.example.com/repo/',
+          handler: 'CommitHandler',
+          gitDir: '/data/repos/example',
+        },
+      ])
+
+      mockEnsureCommitRepo.mockResolvedValue({ created: false, topicCreated: false })
+      mockSubscribeWebhookChannel.mockResolvedValue({
+        id: 'https://example.com/sub/repo',
+        receiveFrom: 'https://example.com/receive/repo',
+        topic: 'https://pod.example.com/repo/',
+      })
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockContext.repoStatus).toHaveLength(1)
+      expect(mockContext.repoStatus[0]).toMatchObject({
+        topic: 'https://pod.example.com/repo/',
+        gitDir: '/data/repos/example',
+        status: 'ready',
+      })
+    })
+
+    it('does not set up non-CommitHandler webhooks', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        { topic: 'https://pod.example.com/new-inbox/', handler: 'InboxModified' },
+      ])
+
+      mockSubscribeWebhookChannel.mockResolvedValue({
+        id: 'https://example.com/sub/456',
+        receiveFrom: 'https://example.com/receive/456',
+        topic: 'https://pod.example.com/new-inbox/',
+      })
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockEnsureCommitRepo).not.toHaveBeenCalled()
+      expect(mockSubscribeWebhookChannel).toHaveBeenCalledWith(
+        'https://pod.example.com/new-inbox/',
+        'https://example.com/webhook',
+        mockFetch
+      )
+      expect(mockContext.registrations).toHaveLength(1)
     })
 
     it('should add subscription with failed status when subscribe fails', async () => {

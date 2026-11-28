@@ -289,6 +289,46 @@ describe('Koa Server', () => {
       const body = await response.text()
       expect(body).toContain('active')
     })
+    it('should show commit repository setup status with escaped errors', async () => {
+      const { createApp, startServer } = await import('../src/index.js')
+      const app = await createApp({
+        webId: adminWebId,
+        issuer: 'https://pod.example.com',
+        webhookEndpoint: '/webhook',
+        port: 8099,
+        sendToUrl: 'https://pod.example.com/webhook/',
+        whitelistedIssuers: ['https://pod.example.com'],
+        webhookConfigUrl: 'https://pod.example.com/webhooks.ttl',
+        handlerBaseUrl: 'https://pod.example.com/handlers#',
+        baseUrl: 'http://localhost:8099',
+        adminWebId,
+      })
+
+      app.context.repoStatus = [
+        {
+          topic: 'https://pod.example.com/repo/.git/',
+          gitDir: '/data/repos/example',
+          status: 'error',
+          error: '<broken>',
+          at: new Date().toISOString(),
+        },
+      ]
+
+      server = await startServer(app, 8099)
+
+      const response = await fetch('http://localhost:8099/subscriptions', {
+        headers: {
+          authorization: 'Bearer test',
+          dpop: 'test-dpop-header',
+        },
+      })
+
+      expect(response.status).toBe(200)
+      const body = await response.text()
+      expect(body).toContain('/data/repos/example')
+      expect(body).toContain('&lt;broken&gt;')
+      expect(body).not.toContain('<broken>')
+    })
   })
 
   describe('Webhook endpoint', () => {

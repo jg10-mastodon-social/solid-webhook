@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from '
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { withRepoLock } from './repoLock.js'
-import type { SolidFetch } from '../types/index.js'
+import type { RepoSetupStatus, SolidFetch } from '../types/index.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -346,6 +346,23 @@ export async function ensureTopic(
   }
 
   return { created: true }
+}
+
+/**
+ * Replace the status for a topic, or append it when the topic is new, so a
+ * retried registration does not accumulate duplicate entries.
+ */
+export function recordRepoStatus(
+  statuses: RepoSetupStatus[],
+  entry: { topic: string; gitDir: string; status: 'ready' | 'created' | 'error'; error?: string }
+): void {
+  const recorded: RepoSetupStatus = { ...entry, at: new Date().toISOString() }
+  const index = statuses.findIndex((status) => status.topic === entry.topic)
+  if (index === -1) {
+    statuses.push(recorded)
+  } else {
+    statuses[index] = recorded
+  }
 }
 
 /**

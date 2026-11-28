@@ -83,11 +83,20 @@ export type SolidFetch = (
 export interface HandlerContext {
   registrations?: WebhookRegistration[]
   subscriptions?: TrackedSubscription[]
+  repoStatus?: RepoSetupStatus[]
   sendToUrl?: string
   handlerBaseUrl?: string
   handlers?: Record<string, WebhookHandler>
   whitelistedIssuers?: string[]
   inboxPageSize?: number
+}
+
+export interface RepoSetupStatus {
+  topic: string
+  gitDir: string
+  status: 'ready' | 'created' | 'error'
+  error?: string
+  at: string
 }
 
 export type WebhookHandler = (
@@ -150,6 +159,7 @@ declare module 'koa' {
   interface DefaultContext {
     registrations?: WebhookRegistration[]
     subscriptions?: TrackedSubscription[]
+    repoStatus?: RepoSetupStatus[]
     sendToUrl?: string
     handlerBaseUrl?: string
     whitelistedIssuers?: string[]

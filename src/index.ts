@@ -79,6 +79,13 @@ export async function createApp(config: Config): Promise<Koa> {
 
   router.get('/subscriptions', cors(), solidAuthMiddlewareForGet, adminAuthMiddleware, async (ctx) => {
     const subscriptions = ctx.app.context.subscriptions || []
+    const repoStatus = ctx.app.context.repoStatus || []
+    const escapeHtml = (value: string): string =>
+      value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
 
     const html = `<!DOCTYPE html>
 <html>
@@ -95,6 +102,12 @@ export async function createApp(config: Config): Promise<Koa> {
       </li>
     `).join('')}
   </ul>
+  ${repoStatus.length > 0 ? `<h2>Commit repositories</h2>
+  <ul>
+    ${repoStatus.map(entry => `
+      <li><strong>${escapeHtml(entry.gitDir)}</strong> - ${escapeHtml(entry.status)} (${escapeHtml(entry.topic)}) ${entry.error ? escapeHtml(entry.error) : ''}</li>
+    `).join('')}
+  </ul>` : ''}
 </body>
 </html>`
 

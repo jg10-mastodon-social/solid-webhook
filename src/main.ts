@@ -6,6 +6,7 @@ import { createApp, startServer, subscribeAll, unsubscribeAll, startRenewalJob }
 import { processExistingInboxItems } from './services/processInbox.js'
 import { initializeWikiIndexers } from './services/wikiIndexerInit.js'
 import { ensureQueueDocument } from './handlers/routeInbox.js'
+import { ensureCommitRepo, recordRepoStatus, CommitRepoError } from './services/commitRepo.js'
 import type { SolidFetch, WebhookRegistration, UpdateWebhooksWebhook } from './types/index.js'
 
 const handlers: Record<string, (event: import('./types/index.js').WebhookEvent, fetch: SolidFetch, context: any) => void | Promise<void>> = {
@@ -87,6 +88,7 @@ export async function main(): Promise<void> {
 
   const validRegistrations: WebhookRegistration[] = []
   const failedSubscriptions: import('./types/index.js').TrackedSubscription[] = []
+  app.context.repoStatus = []
 
   for (const w of webhooks) {
     try {
@@ -114,6 +116,26 @@ export async function main(): Promise<void> {
       } else if (w.handler === 'CommitHandler') {
         if (!w.gitDir) {
           throw new Error("CommitHandler webhook is missing required :gitDir")
+        }
+        try {
+          const { created, topicCreated } = await ensureCommitRepo(w.gitDir, w.topic, fetchFn)
+          recordRepoStatus(app.context.repoStatus, {
+            topic: w.topic,
+            gitDir: w.gitDir,
+            status: created || topicCreated ? 'created' : 'ready',
+          })
+        } catch (error) {
+          if (!(error instanceof CommitRepoError)) {
+            throw error
+          }
+          recordRepoStatus(app.context.repoStatus, {
+            topic: w.topic,
+            gitDir: w.gitDir,
+            status: 'error',
+            error: error.message,
+          })
+          console.error(`[CommitHandler] Error: ${error.message}`)
+          continue
         }
         validRegistrations.push({
           handler: 'CommitHandler' as const,

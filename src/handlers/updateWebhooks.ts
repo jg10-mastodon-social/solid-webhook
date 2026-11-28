@@ -1,11 +1,13 @@
 import { parseWebhooksFromRDF } from '../config.js'
 import { subscribeWebhookChannel } from '../services/webhookChannel.js'
 import { initializeWikiIndexers } from '../services/wikiIndexerInit.js'
-import type { WebhookEvent, SolidFetch, HandlerContext } from '../types/index.js'
+import { ensureCommitRepo, recordRepoStatus, CommitRepoError } from '../services/commitRepo.js'
+import type { WebhookEvent, SolidFetch, HandlerContext, RepoSetupStatus } from '../types/index.js'
 
 interface KoaDefaultContext {
   subscriptions: any[]
   registrations: any[]
+  repoStatus?: RepoSetupStatus[]
   handlers: Record<string, (event: WebhookEvent, fetch: SolidFetch, context: KoaDefaultContext) => void | Promise<void>>
   sendToUrl: string
   handlerBaseUrl: string
@@ -71,6 +73,30 @@ export async function handleUpdateWebhooks(
       })
       console.error('[UpdateWebhooks] Error: CommitHandler webhook is missing required :gitDir')
       continue
+    }
+
+    if (webhook.handler === 'CommitHandler' && webhook.gitDir) {
+      const gitDir = webhook.gitDir
+      try {
+        const { created, topicCreated } = await ensureCommitRepo(gitDir, webhook.topic, fetch)
+        recordRepoStatus(context.repoStatus ??= [], {
+          topic: webhook.topic,
+          gitDir,
+          status: created || topicCreated ? 'created' : 'ready',
+        })
+      } catch (error) {
+        if (!(error instanceof CommitRepoError)) {
+          throw error
+        }
+        recordRepoStatus(context.repoStatus ??= [], {
+          topic: webhook.topic,
+          gitDir,
+          status: 'error',
+          error: error.message,
+        })
+        console.error(`[UpdateWebhooks] Error: ${error.message}`)
+        continue
+      }
     }
 
     const handler = handlers[webhook.handler]
