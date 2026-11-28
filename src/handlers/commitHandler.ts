@@ -5,6 +5,7 @@ import { writeFile, unlink } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { setTimeout as delay } from 'timers/promises'
+import { withRepoLock } from '../services/repoLock.js'
 
 const execAsync = promisify(exec)
 
@@ -12,30 +13,6 @@ const NOTHING_TO_COMMIT = /nothing to commit|nothing added to commit/
 const INDEX_LOCK_CONFLICT = /index\.lock/
 const MAX_LOCK_ATTEMPTS = 5
 const LOCK_RETRY_DELAY_MS = 200
-
-/**
- * Tail of the pending work for each repo. A single write produces two
- * notifications, so two handler runs can start at once; git refuses the second
- * with `Unable to create '.git/index.lock': File exists` and its commit is lost.
- * Runs are chained per gitDir so different repos still commit in parallel.
- */
-const repoLocks = new Map<string, Promise<void>>()
-
-function withRepoLock<T>(gitDir: string, task: () => Promise<T>): Promise<T> {
-  const previous = repoLocks.get(gitDir) ?? Promise.resolve()
-  const result = previous.then(task, task)
-  const tail = result.then(
-    () => undefined,
-    () => undefined
-  )
-  repoLocks.set(gitDir, tail)
-  void tail.then(() => {
-    if (repoLocks.get(gitDir) === tail) {
-      repoLocks.delete(gitDir)
-    }
-  })
-  return result
-}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
