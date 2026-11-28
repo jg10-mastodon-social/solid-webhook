@@ -19,6 +19,7 @@ Permissions need to be granted to the agent's webid.
 - Solid OIDC identity via @soid/koa solidIdentity
 - Admin summary page /subscriptions
 - Listens to additions to webhook configuration
+- CommitHandler bootstraps a missing repository and its commit topic from the registration
 
 ## Prerequisites
 
@@ -54,10 +55,47 @@ cp .env.example .env
 - `WIKI_ROUTER_NOTES`, `WIKI_ROUTER_HOME`, `WIKI_ROUTER_POD_BASE` - Read by the
   router CLI itself, which inherits this process's environment. `NOTES` and
   `HOME` are required by the CLI; `POD_BASE` is optional.
+- `GIT_REPO_INIT_ROOTS` - Colon-separated directories in which a `CommitHandler`
+  registration may initialise a git repository. Unset disables initialisation;
+  existing repositories are always used as they are, wherever they live.
+- `GIT_REPO_INIT_BRANCH` - Branch created by `git init` (default `master`).
+- `GIT_REPO_INIT_COMMIT_MESSAGE` - Subject of the initial commit (default
+  `Initial snapshot`).
+- `GIT_REPO_INIT_USER_NAME`, `GIT_REPO_INIT_USER_EMAIL` - Identity written to the
+  new repository's local config. When unset, the server's resolved git identity
+  is used, and setup fails if there is none.
+- `GIT_REPO_INIT_HOOK` - Path to a script copied to `.git/hooks/pre-commit` when a
+  repository is created. No default; no hook is installed when unset.
 
 ### Webhook Registration (RDF)
 
 See `docs/webhooks.ttl.example` for the RDF schema format. Store your webhook configuration on a Solid pod and load it at runtime.
+
+### Commit repository setup
+
+A `CommitHandler` registration names a commit-message `:topic` under the
+repository's `.git/` container and a local `:gitDir`. Before subscribing, at
+startup and whenever the configuration is updated, the server makes that
+registration usable:
+
+1. If `:gitDir` is not a git work tree, it initialises one in place: the
+   directory is created, `git init` runs, the identity and optional pre-commit
+   hook are written, and the files already in the directory become the initial
+   commit.
+2. If `:topic` returns 404, it is created as an empty `text/plain` resource. This
+   is what lets a registration point at a container that has no `.git/` yet, and
+   it removes the need to create the topic before the registration is read.
+3. The webhook channel is then subscribed exactly as before.
+
+Initialisation only happens when `:gitDir` is inside `GIT_REPO_INIT_ROOTS`. An
+absolute path is required, `/` and the home directory are refused, and a
+directory inside an existing repository is refused unless that repository
+ignores it (a nested repository would otherwise be tracked twice). The topic
+must live under a `.git/` container.
+
+A setup failure is logged and the registration is left unsubscribed, so the next
+configuration update or restart retries it. The outcome is also listed under
+"Commit repositories" on `/subscriptions`.
 
 ## Usage
 
@@ -79,6 +117,7 @@ npm run typecheck  # Check TypeScript
 - `src/middleware/solidAuth.ts` - DPoP token verification using @solid/access-token-verifier
 - `src/services/webhookChannel.ts` - WebhookChannel2023 subscription/unsubscription
 - `src/services/solidFetch.ts` - Authenticated fetch using @soid/koa
+- `src/services/commitRepo.ts` - Initialises a CommitHandler repository and its commit topic
 - `src/handlers/` - Webhook event handlers
 - `src/types/index.ts` - TypeScript interfaces
 

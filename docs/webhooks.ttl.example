@@ -11,9 +11,12 @@
   :handler :OutboxModified;
   :actor <https://pod.example.com/actor/#me> .
 
-# Commit changes to a git repository when COMMIT_EDITMSG changes
+# Commit changes to a git repository when its commit-message topic changes.
+# When the repository does not exist yet, the server initialises it in place
+# (if :gitDir is under GIT_REPO_INIT_ROOTS) and creates the topic when missing.
+# Prefer a .txt topic: some clients refuse to write extensionless resources.
 :commitWebhook a :WebHook;
-  :topic <https://pod.example.com/.git/COMMIT_EDITMSG>;
+  :topic <https://pod.example.com/repo/.git/commit-message.txt>;
   :handler :CommitHandler;
   :gitDir "/path/to/local/repo" .
 
