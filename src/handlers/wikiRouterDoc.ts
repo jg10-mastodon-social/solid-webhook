@@ -1,7 +1,29 @@
 import { Parser, Store } from 'n3'
 import type { Quad, Term } from 'n3'
 
-export const WR = 'https://pod.example.com/ns/wiki-router#'
+const DEFAULT_WR = 'https://pod.example.com/ns/wiki-router#'
+
+function resolveNamespace(): string {
+  const configured = process.env.WIKI_ROUTER_NAMESPACE
+
+  if (configured !== undefined) {
+    if (!configured.endsWith('#')) {
+      throw new Error('WIKI_ROUTER_NAMESPACE must end with #')
+    }
+
+    return configured
+  }
+
+  if (process.env.NODE_ENV !== 'test') {
+    console.warn(
+      `WIKI_ROUTER_NAMESPACE is unset; using the placeholder namespace ${DEFAULT_WR}`
+    )
+  }
+
+  return DEFAULT_WR
+}
+
+export const WR = resolveNamespace()
 
 const XSD_DATE_TIME = 'http://www.w3.org/2001/XMLSchema#dateTime'
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string'

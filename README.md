@@ -172,6 +172,9 @@ timestamp and some context:
   wr:context "optional extra context" .
 ```
 
+A deployment sets `WIKI_ROUTER_NAMESPACE` to its own namespace because the
+published documents use the real one.
+
 The fragment must look like `#req-` followed by 8 to 64 characters of
 `[A-Za-z0-9_-]`, the first of them a letter or digit. `wr:url` is required and
 must be a single literal of at most 2048 characters; `wr:requestedAt` must be an

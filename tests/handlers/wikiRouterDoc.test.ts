@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { WR, selectPending } from '../../src/handlers/wikiRouterDoc.js'
 
 const DOC = 'https://pod.example.com/pod/notes/wiki-router.ttl'
@@ -13,8 +13,34 @@ function turtle(body: string): string {
 }
 
 describe('WR', () => {
-  it('exposes the wiki-router namespace', () => {
+  it('exposes the placeholder wiki-router namespace by default', () => {
     expect(WR).toBe('https://pod.example.com/ns/wiki-router#')
+  })
+
+  it('reads WIKI_ROUTER_NAMESPACE from the environment', async () => {
+    vi.resetModules()
+    vi.stubEnv('WIKI_ROUTER_NAMESPACE', 'https://other.example/ns#')
+
+    try {
+      const mod = await import('../../src/handlers/wikiRouterDoc.js')
+      expect(mod.WR).toBe('https://other.example/ns#')
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
+  })
+
+  it('rejects a WIKI_ROUTER_NAMESPACE that does not end with #', async () => {
+    vi.resetModules()
+    vi.stubEnv('WIKI_ROUTER_NAMESPACE', 'https://other.example/ns')
+
+    try {
+      await expect(import('../../src/handlers/wikiRouterDoc.js'))
+        .rejects.toThrow(/must end with #/)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
   })
 })
 
