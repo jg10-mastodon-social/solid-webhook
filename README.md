@@ -97,6 +97,15 @@ A setup failure is logged and the registration is left unsubscribed, so the next
 configuration update or restart retries it. The outcome is also listed under
 "Commit repositories" on `/subscriptions`.
 
+Set optional `:gitPack true` on a `CommitHandler` registration to run
+`git repack -ad` in the repository after each successful commit. The default is
+off, leaving new commits as loose objects. Packing is a speed optimisation for
+git clients, not a requirement: clients fall back to loose objects when no pack
+is present. Changes to `:gitPack` (and `:gitDir`) in the configuration take
+effect on the running handler on the next configuration update, without a
+server restart. Cairn's file-download limit is 32 MB per file, so leave very
+large repositories unpacked.
+
 ## Usage
 
 ```bash

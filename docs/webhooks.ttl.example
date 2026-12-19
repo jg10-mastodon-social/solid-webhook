@@ -15,10 +15,13 @@
 # When the repository does not exist yet, the server initialises it in place
 # (if :gitDir is under GIT_REPO_INIT_ROOTS) and creates the topic when missing.
 # Prefer a .txt topic: some clients refuse to write extensionless resources.
+# Optional :gitPack true runs git repack -ad after each successful commit;
+# default off. Leave very large repositories unpacked (32 MB per-file download limit).
 :commitWebhook a :WebHook;
   :topic <https://pod.example.com/repo/.git/commit-message.txt>;
   :handler :CommitHandler;
-  :gitDir "/path/to/local/repo" .
+  :gitDir "/path/to/local/repo";
+  :gitPack true .
 
 # Index markdown pages under a wiki container.
 # :maxDepth controls how many container levels are watched:
