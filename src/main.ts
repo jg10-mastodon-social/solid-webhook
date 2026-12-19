@@ -141,9 +141,14 @@ export async function main(): Promise<void> {
           handler: 'CommitHandler' as const,
           topic: w.topic,
           callback: async (event, fetch) => {
-            await handlers.CommitHandler(event, fetch, { ...app.context, gitDir: w.gitDir })
+            await handlers.CommitHandler(event, fetch, {
+              ...app.context,
+              gitDir: w.gitDir,
+              gitPack: w.gitPack ?? false,
+            })
           },
           gitDir: w.gitDir,
+          gitPack: w.gitPack ?? false,
           actor: w.actor,
         })
       } else if (w.handler === 'ItemListIndexer') {

@@ -423,6 +423,118 @@ describe('UpdateWebhooks Handler', () => {
       )
     })
 
+    it('should forward gitPack to the CommitHandler callback and registration', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      const gitDir = '/data/repos/example'
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        {
+          topic: 'https://pod.example.com/repo/',
+          handler: 'CommitHandler',
+          gitDir,
+          gitPack: true,
+        },
+      ])
+
+      mockSubscribeWebhookChannel.mockResolvedValue({
+        id: 'https://example.com/sub/repo',
+        receiveFrom: 'https://example.com/receive/repo',
+        topic: 'https://pod.example.com/repo/',
+      })
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockContext.registrations).toHaveLength(1)
+      expect(mockContext.registrations[0]).toMatchObject({
+        handler: 'CommitHandler',
+        gitDir,
+        gitPack: true,
+      })
+      const callback = mockContext.registrations[0].callback as (
+        event: WebhookEvent,
+        fetch: SolidFetch
+      ) => Promise<void>
+      const callbackEvent: WebhookEvent = {
+        type: 'Add',
+        object: 'https://pod.example.com/repo/note.md',
+        topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+        raw: { type: 'Add', object: 'https://pod.example.com/repo/note.md' },
+      }
+      const callbackFetch: SolidFetch = async () => new Response('test: commit', { status: 200 })
+
+      await callback(callbackEvent, callbackFetch)
+
+      expect(mockContext.handlers.CommitHandler).toHaveBeenCalledTimes(1)
+      expect(mockContext.handlers.CommitHandler).toHaveBeenCalledWith(
+        callbackEvent,
+        callbackFetch,
+        expect.objectContaining({ gitDir, gitPack: true })
+      )
+    })
+
+    it('should default gitPack to false for CommitHandler callback and registration', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      const gitDir = '/data/repos/example'
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        {
+          topic: 'https://pod.example.com/repo/',
+          handler: 'CommitHandler',
+          gitDir,
+        },
+      ])
+
+      mockSubscribeWebhookChannel.mockResolvedValue({
+        id: 'https://example.com/sub/repo',
+        receiveFrom: 'https://example.com/receive/repo',
+        topic: 'https://pod.example.com/repo/',
+      })
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockContext.registrations).toHaveLength(1)
+      expect(mockContext.registrations[0]).toMatchObject({
+        handler: 'CommitHandler',
+        gitDir,
+        gitPack: false,
+      })
+      const callback = mockContext.registrations[0].callback as (
+        event: WebhookEvent,
+        fetch: SolidFetch
+      ) => Promise<void>
+      const callbackEvent: WebhookEvent = {
+        type: 'Add',
+        object: 'https://pod.example.com/repo/note.md',
+        topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+        raw: { type: 'Add', object: 'https://pod.example.com/repo/note.md' },
+      }
+      const callbackFetch: SolidFetch = async () => new Response('test: commit', { status: 200 })
+
+      await callback(callbackEvent, callbackFetch)
+
+      expect(mockContext.handlers.CommitHandler).toHaveBeenCalledWith(
+        callbackEvent,
+        callbackFetch,
+        expect.objectContaining({ gitDir, gitPack: false })
+      )
+    })
+
     it('should fail CommitHandler registration when gitDir is missing', async () => {
       const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
 

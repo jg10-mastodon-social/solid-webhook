@@ -102,6 +102,185 @@ describe('CommitHandler', () => {
       expect(mockExec).toHaveBeenCalledWith('git -C "/repos/myrepo" add --all .')
     })
 
+    it('does not repack when gitPack is false', async () => {
+      const mockFetch = createMockFetch('Initial commit')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Add',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitDir: '/repos/myrepo', gitPack: false }
+      )
+
+      expect(result).toBe(true)
+      expect(mockExec).toHaveBeenCalledTimes(2)
+      expect(mockExec).not.toHaveBeenCalledWith('git -C "/repos/myrepo" repack -ad')
+    })
+
+    it('runs git repack after a successful commit when gitPack is true', async () => {
+      const mockFetch = createMockFetch('Initial commit')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Add',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitDir: '/repos/myrepo', gitPack: true }
+      )
+
+      expect(result).toBe(true)
+      expect(mockExec).toHaveBeenCalledTimes(3)
+      expect(mockExec).toHaveBeenNthCalledWith(1, 'git -C "/repos/myrepo" add --all .')
+      expect(mockExec).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining('git -C "/repos/myrepo" commit -F "')
+      )
+      expect(mockExec).toHaveBeenNthCalledWith(3, 'git -C "/repos/myrepo" repack -ad')
+    })
+
+    it('does not repack when there is nothing to commit', async () => {
+      mockExec
+        .mockResolvedValueOnce({ stdout: '', stderr: '' })
+        .mockRejectedValueOnce(new Error('nothing to commit, working tree clean'))
+      const mockFetch = createMockFetch('Initial commit')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Add',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitDir: '/repos/myrepo', gitPack: true }
+      )
+
+      expect(result).toBe(true)
+      expect(mockExec).toHaveBeenCalledTimes(2)
+      expect(mockExec).not.toHaveBeenCalledWith('git -C "/repos/myrepo" repack -ad')
+    })
+
+    it('does not repack when the commit message is empty even with gitPack true', async () => {
+      const mockFetch = createMockFetch('   \n')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Add',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitDir: '/repos/myrepo', gitPack: true }
+      )
+
+      expect(result).toBe(true)
+      expect(mockExec).not.toHaveBeenCalled()
+    })
+
+    it('does not repack when git commit fails', async () => {
+      mockExec
+        .mockResolvedValueOnce({ stdout: '', stderr: '' })
+        .mockRejectedValueOnce(new Error('Git commit failed'))
+      const mockFetch = createMockFetch('Initial commit')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Add',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitDir: '/repos/myrepo', gitPack: true }
+      )
+
+      expect(result).toBe(false)
+      expect(mockExec).toHaveBeenCalledTimes(2)
+      expect(mockExec).not.toHaveBeenCalledWith('git -C "/repos/myrepo" repack -ad')
+    })
+
+    it('returns false and logs when repack fails after a successful commit', async () => {
+      mockExec.mockImplementation(async (command: string) => {
+        if (command.includes(' repack ')) {
+          throw new Error('fatal: repack failed')
+        }
+        return { stdout: '', stderr: '' }
+      })
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const mockFetch = createMockFetch('Initial commit')
+
+      try {
+        const result = await handleCommitHandler(
+          {
+            type: 'Add',
+            topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+            object: '',
+            raw: {},
+          },
+          mockFetch,
+          { gitDir: '/repos/myrepo', gitPack: true }
+        )
+
+        expect(result).toBe(false)
+        expect(mockExec).toHaveBeenCalledTimes(3)
+        expect(mockExec).toHaveBeenNthCalledWith(3, 'git -C "/repos/myrepo" repack -ad')
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('[CommitHandler]')
+        )
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringMatching(/repack/i)
+        )
+      } finally {
+        consoleErrorSpy.mockRestore()
+      }
+    })
+
+    it('does not repack on Remove events even when gitPack is true', async () => {
+      const mockFetch = createMockFetch('Initial commit')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Remove',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitDir: '/repos/myrepo', gitPack: true }
+      )
+
+      expect(result).toBe(true)
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(mockExec).not.toHaveBeenCalled()
+    })
+
+    it('does not repack when gitDir is missing even when gitPack is true', async () => {
+      const mockFetch = createMockFetch('Initial commit')
+
+      const result = await handleCommitHandler(
+        {
+          type: 'Add',
+          topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+          object: '',
+          raw: {},
+        },
+        mockFetch,
+        { gitPack: true }
+      )
+
+      expect(result).toBe(false)
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(mockExec).not.toHaveBeenCalled()
+    })
+
     it('should retry git when another process holds the index lock', async () => {
       const lockError = new Error(
         "Command failed: git -C \"/repos/myrepo\" add --all .\nfatal: Unable to create '/repos/myrepo/.git/index.lock': File exists."

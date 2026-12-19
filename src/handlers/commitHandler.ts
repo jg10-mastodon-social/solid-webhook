@@ -57,7 +57,11 @@ async function execGitWithLockRetry(command: string): Promise<void> {
   }
 }
 
-async function commitWorkTree(gitDir: string, commitMsg: string): Promise<boolean> {
+async function commitWorkTree(
+  gitDir: string,
+  commitMsg: string,
+  gitPack: boolean
+): Promise<boolean> {
   if (commitMsg.trim().length === 0) {
     console.log(`[CommitHandler] Nothing to commit in: ${gitDir}`)
     return true
@@ -71,7 +75,6 @@ async function commitWorkTree(gitDir: string, commitMsg: string): Promise<boolea
       await execGitWithLockRetry(`git -C "${gitDir}" add --all .`)
       await execGitWithLockRetry(`git -C "${gitDir}" commit -F "${tempFile}" --cleanup=strip`)
       console.log(`[CommitHandler] Committed changes in: ${gitDir}`)
-      return true
     } catch (error) {
       const output = gitFailureOutput(error)
       if (NOTHING_TO_COMMIT.test(output)) {
@@ -80,6 +83,16 @@ async function commitWorkTree(gitDir: string, commitMsg: string): Promise<boolea
       }
       throw error
     }
+    if (gitPack) {
+      try {
+        await execAsync(`git -C "${gitDir}" repack -ad`)
+        console.log(`[CommitHandler] Packed repository: ${gitDir}`)
+      } catch (error) {
+        console.error(`[CommitHandler] Error: Git repack failed: ${gitFailureOutput(error)}`)
+        return false
+      }
+    }
+    return true
   } finally {
     try {
       await rm(tempDir, { recursive: true, force: true })
@@ -92,7 +105,7 @@ async function commitWorkTree(gitDir: string, commitMsg: string): Promise<boolea
 export async function handleCommitHandler(
   event: WebhookEvent,
   fetch: SolidFetch,
-  context?: { gitDir?: string }
+  context?: { gitDir?: string; gitPack?: boolean }
 ): Promise<boolean> {
   console.log(`[CommitHandler] ${event.type} event for ${event.object}`)
 
@@ -119,7 +132,9 @@ export async function handleCommitHandler(
     const commitMsg = await response.text()
     const gitDir = context.gitDir
 
-    commitSuccess = await withRepoLock(gitDir, () => commitWorkTree(gitDir, commitMsg))
+    commitSuccess = await withRepoLock(gitDir, () =>
+      commitWorkTree(gitDir, commitMsg, context.gitPack === true)
+    )
   } catch (error) {
     console.error(`[CommitHandler] Error: Git commit failed: ${error}`)
   }

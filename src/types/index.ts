@@ -90,6 +90,7 @@ export interface HandlerContext {
   handlers?: Record<string, WebhookHandler>
   whitelistedIssuers?: string[]
   inboxPageSize?: number
+  gitPack?: boolean
 }
 
 export interface RepoSetupStatus {
@@ -165,5 +166,6 @@ declare module 'koa' {
     handlerBaseUrl?: string
     whitelistedIssuers?: string[]
     inboxPageSize?: number
+    gitPack?: boolean
   }
 }

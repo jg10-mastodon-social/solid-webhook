@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
-import { mkdtemp, rm, writeFile } from 'fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { handleCommitHandler } from '../../src/handlers/commitHandler.js'
@@ -62,6 +62,26 @@ describe('CommitHandler (real git)', () => {
       expect(result).toBe(true)
       expect(await git(dir, ['log', '-1', '--pretty=%s'])).toBe(message)
       expect(await git(dir, ['status', '--porcelain'])).toBe('')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('creates a pack file after committing when gitPack is enabled', async () => {
+    const dir = await initRepo()
+    try {
+      await writeFile(join(dir, 'note.md'), '# packed note\n', 'utf-8')
+      const message = 'test: packed integration commit'
+
+      const result = await handleCommitHandler(createEvent(), createMockFetch(message), {
+        gitDir: dir,
+        gitPack: true,
+      })
+
+      expect(result).toBe(true)
+      expect(await git(dir, ['log', '-1', '--pretty=%s'])).toBe(message)
+      const packFiles = await readdir(join(dir, '.git', 'objects', 'pack'))
+      expect(packFiles.some((file) => file.endsWith('.pack'))).toBe(true)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

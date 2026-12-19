@@ -12,6 +12,7 @@ interface KoaDefaultContext {
   sendToUrl: string
   handlerBaseUrl: string
   gitDir?: string
+  gitPack?: boolean
 }
 
 export async function handleUpdateWebhooks(
@@ -115,8 +116,8 @@ export async function handleUpdateWebhooks(
     try {
       const subscription = await subscribeWebhookChannel(webhook.topic, sendToUrl, fetch)
       subscriptions.push({ ...subscription, status: 'active' })
-      // The registered callback must carry the per-webhook values (gitDir):
-      // `context` is the shared app context, which has no gitDir.
+      // The registered callback must carry the per-webhook values (gitDir, gitPack):
+      // `context` is the shared app context, which has neither.
       const registration: Record<string, unknown> = {
         handler: webhook.handler,
         topic: webhook.topic,
@@ -125,7 +126,7 @@ export async function handleUpdateWebhooks(
             evt,
             fet,
             webhook.handler === 'CommitHandler'
-              ? { ...context, gitDir: webhook.gitDir }
+              ? { ...context, gitDir: webhook.gitDir, gitPack: webhook.gitPack ?? false }
               : context
           ),
         actor: webhook.actor,
@@ -136,6 +137,7 @@ export async function handleUpdateWebhooks(
         wikiIndexerAdded = true
       } else if (webhook.handler === 'CommitHandler') {
         registration.gitDir = webhook.gitDir
+        registration.gitPack = webhook.gitPack ?? false
       }
       registrations.push(registration)
       console.log(`[UpdateWebhooks] Subscribed: ${webhook.topic}`)
