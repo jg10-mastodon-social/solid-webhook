@@ -50,7 +50,34 @@ export async function handleUpdateWebhooks(
 
   for (const webhook of parsedWebhooks) {
     const exists = subscriptions.some((sub: any) => sub.topic === webhook.topic)
-    if (exists) continue
+    if (exists) {
+      if (webhook.handler === 'CommitHandler') {
+        if (!webhook.gitDir) {
+          console.error('[UpdateWebhooks] Error: CommitHandler webhook is missing required :gitDir')
+          continue
+        }
+        const registration = registrations.find(
+          (reg: any) => reg.topic === webhook.topic && reg.handler === 'CommitHandler'
+        )
+        if (!registration) {
+          console.log(`[UpdateWebhooks] No CommitHandler registration found for ${webhook.topic}, skipping update`)
+          continue
+        }
+        const handler = handlers[webhook.handler]
+        if (!handler) {
+          console.error(`[UpdateWebhooks] Error: Unknown handler: ${webhook.handler}`)
+          continue
+        }
+        const gitDir = webhook.gitDir
+        const gitPack = webhook.gitPack ?? false
+        registration.callback = async (evt: WebhookEvent, fet: SolidFetch) =>
+          handler(evt, fet, { ...context, gitDir, gitPack })
+        registration.gitDir = gitDir
+        registration.gitPack = gitPack
+        console.log(`[UpdateWebhooks] Refreshed CommitHandler registration: ${webhook.topic}`)
+      }
+      continue
+    }
 
     if (webhook.handler === 'WikiIndexer' && !webhook.indexUrl) {
       subscriptions.push({

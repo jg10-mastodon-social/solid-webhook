@@ -143,6 +143,231 @@ describe('UpdateWebhooks Handler', () => {
       expect(mockSubscribeWebhookChannel).not.toHaveBeenCalled()
     })
 
+    it('should refresh existing CommitHandler registration when gitPack and gitDir change', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      const topic = 'https://pod.example.com/repo/'
+      const oldCallback = vi.fn()
+      mockContext.subscriptions = [
+        {
+          id: 'https://example.com/sub/repo',
+          receiveFrom: 'https://example.com/receive/repo',
+          topic,
+          status: 'active',
+        },
+      ]
+      mockContext.registrations = [
+        {
+          handler: 'CommitHandler',
+          topic,
+          callback: oldCallback,
+          actor: 'https://pod.example.com/actor#me',
+          gitDir: '/data/repos/old',
+          gitPack: false,
+        },
+      ]
+
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        {
+          topic,
+          handler: 'CommitHandler',
+          actor: 'https://pod.example.com/actor#me',
+          gitDir: '/data/repos/new',
+          gitPack: true,
+        },
+      ])
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockSubscribeWebhookChannel).not.toHaveBeenCalled()
+      expect(mockEnsureCommitRepo).not.toHaveBeenCalled()
+      expect(mockContext.subscriptions).toHaveLength(1)
+      expect(mockContext.registrations).toHaveLength(1)
+      expect(mockContext.registrations[0]).toMatchObject({
+        handler: 'CommitHandler',
+        topic,
+        actor: 'https://pod.example.com/actor#me',
+        gitDir: '/data/repos/new',
+        gitPack: true,
+      })
+      const callback = mockContext.registrations[0].callback as (
+        event: WebhookEvent,
+        fetch: SolidFetch
+      ) => Promise<void>
+      expect(callback).not.toBe(oldCallback)
+
+      const callbackEvent: WebhookEvent = {
+        type: 'Add',
+        object: 'https://pod.example.com/repo/note.md',
+        topic: 'https://pod.example.com/.git/COMMIT_EDITMSG',
+        raw: { type: 'Add', object: 'https://pod.example.com/repo/note.md' },
+      }
+      const callbackFetch: SolidFetch = async () => new Response('test: commit', { status: 200 })
+
+      await callback(callbackEvent, callbackFetch)
+
+      expect(mockContext.handlers.CommitHandler).toHaveBeenCalledTimes(1)
+      expect(mockContext.handlers.CommitHandler).toHaveBeenCalledWith(
+        callbackEvent,
+        callbackFetch,
+        expect.objectContaining({
+          gitDir: '/data/repos/new',
+          gitPack: true,
+          sendToUrl: 'https://example.com/webhook',
+        })
+      )
+    })
+
+    it('should leave non-CommitHandler duplicate registrations untouched', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      const topic = 'https://pod.example.com/inbox/'
+      const existingCallback = vi.fn()
+      mockContext.subscriptions = [
+        {
+          id: 'https://example.com/sub/123',
+          receiveFrom: 'https://example.com/receive',
+          topic,
+          status: 'active',
+        },
+      ]
+      mockContext.registrations = [
+        {
+          handler: 'InboxModified',
+          topic,
+          callback: existingCallback,
+          actor: 'https://pod.example.com/actor#old',
+        },
+      ]
+
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        {
+          topic,
+          handler: 'InboxModified',
+          actor: 'https://pod.example.com/actor#new',
+        },
+      ])
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockSubscribeWebhookChannel).not.toHaveBeenCalled()
+      expect(mockContext.subscriptions).toHaveLength(1)
+      expect(mockContext.registrations).toHaveLength(1)
+      expect(mockContext.registrations[0]).toMatchObject({
+        handler: 'InboxModified',
+        actor: 'https://pod.example.com/actor#old',
+      })
+      expect(mockContext.registrations[0].callback).toBe(existingCallback)
+    })
+
+    it('should skip CommitHandler refresh when no matching registration exists', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      const topic = 'https://pod.example.com/repo/'
+      mockContext.subscriptions = [
+        {
+          id: 'https://example.com/sub/repo',
+          receiveFrom: 'https://example.com/receive/repo',
+          topic,
+          status: 'active',
+        },
+      ]
+      mockContext.registrations = []
+
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        {
+          topic,
+          handler: 'CommitHandler',
+          gitDir: '/data/repos/new',
+          gitPack: true,
+        },
+      ])
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockSubscribeWebhookChannel).not.toHaveBeenCalled()
+      expect(mockEnsureCommitRepo).not.toHaveBeenCalled()
+      expect(mockContext.subscriptions).toHaveLength(1)
+      expect(mockContext.registrations).toHaveLength(0)
+    })
+
+    it('should skip CommitHandler refresh when refreshed config is missing gitDir', async () => {
+      const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
+
+      const topic = 'https://pod.example.com/repo/'
+      const oldCallback = vi.fn()
+      mockContext.subscriptions = [
+        {
+          id: 'https://example.com/sub/repo',
+          receiveFrom: 'https://example.com/receive/repo',
+          topic,
+          status: 'active',
+        },
+      ]
+      mockContext.registrations = [
+        {
+          handler: 'CommitHandler',
+          topic,
+          callback: oldCallback,
+          actor: 'https://pod.example.com/actor#me',
+          gitDir: '/data/repos/old',
+          gitPack: false,
+        },
+      ]
+
+      mockFetch.mockResolvedValue(new Response('', { status: 200 }))
+      ;(parseWebhooksFromRDF as any).mockResolvedValue([
+        { topic, handler: 'CommitHandler' },
+      ])
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      const event: WebhookEvent = {
+        type: 'Update',
+        object: 'https://example.com/config.ttl',
+        topic: 'https://example.com/inbox/',
+        raw: { type: 'Update', object: 'https://example.com/config.ttl' },
+      }
+
+      await handleUpdateWebhooks(event, mockFetch, mockContext)
+
+      expect(mockSubscribeWebhookChannel).not.toHaveBeenCalled()
+      expect(mockEnsureCommitRepo).not.toHaveBeenCalled()
+      expect(mockContext.subscriptions).toHaveLength(1)
+      expect(mockContext.registrations).toHaveLength(1)
+      expect(mockContext.registrations[0]).toMatchObject({
+        handler: 'CommitHandler',
+        topic,
+        gitDir: '/data/repos/old',
+        gitPack: false,
+      })
+      expect(mockContext.registrations[0].callback).toBe(oldCallback)
+      consoleErrorSpy.mockRestore()
+    })
+
     it('should add subscription with failed status for unknown handlers', async () => {
       const { handleUpdateWebhooks } = await import('../../src/handlers/updateWebhooks.js')
 
