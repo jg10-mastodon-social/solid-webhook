@@ -60,6 +60,17 @@ describe('Types', () => {
       }
       expect(registration.actor).toBe('https://example.com/actor/#me')
     })
+
+    it('should allow optional gitPack boolean field', () => {
+      const registration: CommitHandlerWebhook = {
+        handler: 'CommitHandler',
+        topic: 'https://example.com/.git/COMMIT_EDITMSG',
+        callback: vi.fn(),
+        gitDir: '/repos/myrepo',
+        gitPack: true,
+      }
+      expect(registration.gitPack).toBe(true)
+    })
   })
 
   describe('SubscriptionInfo', () => {

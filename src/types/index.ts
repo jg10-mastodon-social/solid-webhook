@@ -10,6 +10,7 @@ export interface CommitHandlerWebhook {
   topic: string
   callback: WebhookHandler
   gitDir: string
+  gitPack?: boolean
   actor?: string
 }
 

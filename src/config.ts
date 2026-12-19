@@ -8,6 +8,7 @@ export interface ParsedWebhook {
   gitDir?: string
   indexUrl?: string
   maxDepth?: number
+  gitPack?: boolean
 }
 
 export function loadConfig(): Config {
@@ -88,6 +89,7 @@ export async function parseWebhooksFromRDF(
         const gitDirPredicate = `${handlerBaseUrl}gitDir`
         const indexUrlPredicate = `${handlerBaseUrl}indexUrl`
         const maxDepthPredicate = `${handlerBaseUrl}maxDepth`
+        const gitPackPredicate = `${handlerBaseUrl}gitPack`
         
         for (const quad of webhookQuads) {
           if (
@@ -101,6 +103,7 @@ export async function parseWebhooksFromRDF(
             const gitDirQuads = store.getQuads(webhookUri, gitDirPredicate, null, null)
             const indexUrlQuads = store.getQuads(webhookUri, indexUrlPredicate, null, null)
             const maxDepthQuads = store.getQuads(webhookUri, maxDepthPredicate, null, null)
+            const gitPackQuads = store.getQuads(webhookUri, gitPackPredicate, null, null)
 
             if (topicQuads.length > 0 && handlerQuads.length > 0) {
               const topic = topicQuads[0].object.value
@@ -111,8 +114,20 @@ export async function parseWebhooksFromRDF(
               const gitDir = gitDirQuads.length > 0 ? gitDirQuads[0].object.value : undefined
               const indexUrl = indexUrlQuads.length > 0 ? indexUrlQuads[0].object.value : undefined
               const maxDepth = maxDepthQuads.length > 0 ? Number(maxDepthQuads[0].object.value) : undefined
+              let gitPack: boolean | undefined
+              if (gitPackQuads.length > 0) {
+                const gitPackValue = gitPackQuads[0].object.value
+                if (gitPackValue === 'true') {
+                  gitPack = true
+                } else if (gitPackValue === 'false') {
+                  gitPack = false
+                } else {
+                  reject(new Error('CommitHandler :gitPack must be a boolean (true or false)'))
+                  return
+                }
+              }
 
-              webhooks.push({ topic, handler: handlerName, actor, gitDir, indexUrl, maxDepth })
+              webhooks.push({ topic, handler: handlerName, actor, gitDir, indexUrl, maxDepth, gitPack })
             }
           }
         }
@@ -164,6 +179,7 @@ export function createWebhookRegistrations(
         topic: pw.topic,
         callback: handlers[pw.handler] || (() => { throw new Error(`Unknown handler: ${pw.handler}`) }),
         gitDir: pw.gitDir,
+        gitPack: pw.gitPack ?? false,
         actor: pw.actor,
       }
     }

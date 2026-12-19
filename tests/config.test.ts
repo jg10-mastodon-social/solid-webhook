@@ -472,5 +472,96 @@ describe('Config', () => {
       expect(registrations[0].handler).toBe('RouteInbox')
       expect(registrations[0].topic).toBe('https://pod.example.com/pod/notes/wiki-router.ttl')
     })
+
+    it('should parse gitPack true from CommitHandler webhook', async () => {
+      const handlerBaseUrl = 'https://example.com/handlers#'
+      const rdfContent = `
+        @prefix : <${handlerBaseUrl}> .
+
+        :commitWebhook a :WebHook;
+          :topic <https://pod.example.com/.git/COMMIT_EDITMSG>;
+          :handler <https://example.com/handlers#CommitHandler>;
+          :gitDir "/repos/myrepo";
+          :gitPack true .
+      `
+
+      const { parseWebhooksFromRDF, createWebhookRegistrations } = await import('../src/config.js')
+      const webhooks = await parseWebhooksFromRDF(rdfContent, handlerBaseUrl)
+      const registrations = createWebhookRegistrations(webhooks, {})
+
+      expect(webhooks).toHaveLength(1)
+      expect(webhooks[0].gitPack).toBe(true)
+      expect(registrations).toHaveLength(1)
+      expect(registrations[0].handler).toBe('CommitHandler')
+      expect((registrations[0] as any).gitPack).toBe(true)
+    })
+
+    it('should parse gitPack false and explicit xsd:boolean literals from CommitHandler webhook', async () => {
+      const handlerBaseUrl = 'https://example.com/handlers#'
+      const rdfContent = `
+        @prefix : <${handlerBaseUrl}> .
+        @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+        :commitWebhook a :WebHook;
+          :topic <https://pod.example.com/.git/COMMIT_EDITMSG>;
+          :handler <https://example.com/handlers#CommitHandler>;
+          :gitDir "/repos/myrepo";
+          :gitPack false .
+
+        :commitWebhookTyped a :WebHook;
+          :topic <https://pod.example.com/.git/COMMIT_EDITMSG>;
+          :handler <https://example.com/handlers#CommitHandler>;
+          :gitDir "/repos/other";
+          :gitPack "true"^^xsd:boolean .
+      `
+
+      const { parseWebhooksFromRDF, createWebhookRegistrations } = await import('../src/config.js')
+      const webhooks = await parseWebhooksFromRDF(rdfContent, handlerBaseUrl)
+      const registrations = createWebhookRegistrations(webhooks, {})
+
+      expect(webhooks).toHaveLength(2)
+      expect(webhooks[0].gitPack).toBe(false)
+      expect(webhooks[1].gitPack).toBe(true)
+      expect((registrations[0] as any).gitPack).toBe(false)
+      expect((registrations[1] as any).gitPack).toBe(true)
+    })
+
+    it('should default gitPack to false when omitted from CommitHandler webhook', async () => {
+      const handlerBaseUrl = 'https://example.com/handlers#'
+      const rdfContent = `
+        @prefix : <${handlerBaseUrl}> .
+
+        :commitWebhook a :WebHook;
+          :topic <https://pod.example.com/.git/COMMIT_EDITMSG>;
+          :handler <https://example.com/handlers#CommitHandler>;
+          :gitDir "/repos/myrepo" .
+      `
+
+      const { parseWebhooksFromRDF, createWebhookRegistrations } = await import('../src/config.js')
+      const webhooks = await parseWebhooksFromRDF(rdfContent, handlerBaseUrl)
+      const registrations = createWebhookRegistrations(webhooks, {})
+
+      expect(webhooks).toHaveLength(1)
+      expect(webhooks[0].gitPack).toBeUndefined()
+      expect(registrations).toHaveLength(1)
+      expect(registrations[0].handler).toBe('CommitHandler')
+      expect((registrations[0] as any).gitPack).toBe(false)
+    })
+
+    it('should reject a non-boolean gitPack value on CommitHandler webhook', async () => {
+      const handlerBaseUrl = 'https://example.com/handlers#'
+      const rdfContent = `
+        @prefix : <${handlerBaseUrl}> .
+
+        :commitWebhook a :WebHook;
+          :topic <https://pod.example.com/.git/COMMIT_EDITMSG>;
+          :handler <https://example.com/handlers#CommitHandler>;
+          :gitDir "/repos/myrepo";
+          :gitPack "yes" .
+      `
+
+      const { parseWebhooksFromRDF } = await import('../src/config.js')
+      await expect(parseWebhooksFromRDF(rdfContent, handlerBaseUrl)).rejects.toThrow(/gitPack.*boolean/i)
+    })
   })
 })
